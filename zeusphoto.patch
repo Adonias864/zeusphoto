@@ -107,15 +107,14 @@
   "egui",
 --- a/apps/photocraft/build.rs
 +++ b/apps/photocraft/build.rs
-@@ -62,12 +62,33 @@
+@@ -62,12 +62,32 @@
          println!("cargo:rustc-link-arg-bins=delayimp.lib");
      }
      let mut res = winresource::WindowsResource::new();
 -    res.set_icon(build_channel::windows_icon_path(nightly))
 +    // TaskDialog and TaskDialogIndirect are only exported by Common Controls v6.
 +    // Activate v6 at process startup, before the Windows loader resolves imports.
-+    res.set_manifest(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
++    res.set_manifest(r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 +  <assemblyIdentity type="win32" name="ZeusPhoto.Editor" version="1.0.0.0" processorArchitecture="*"/>
 +  <dependency>
 +    <dependentAssembly>
