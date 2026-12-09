@@ -4,7 +4,7 @@
  [package]
  name = "photocraft"
 -version.workspace = true
-+version = "0.24.6"
++version = "0.24.7"
  edition.workspace = true
  license.workspace = true
  default-run = "photocraft"
@@ -92,7 +92,7 @@
  [[package]]
  name = "photocraft"
 -version = "0.24.5"
-+version = "0.24.6"
++version = "0.24.7"
  dependencies = [
   "arboard",
   "async-io",
@@ -105,6 +105,18 @@
   "craft-xml",
   "eframe",
   "egui",
+@@ -7194,9 +7215,11 @@
+  "photocraft-text",
+  "photocraft-vector",
+  "rayon",
++ "ring",
+  "robius-share",
+  "roxmltree 0.21.2",
+  "rustc-hash 2.1.3",
++ "semver",
+  "serde",
+  "serde_json",
+  "sys-locale",
 --- a/apps/photocraft/build.rs
 +++ b/apps/photocraft/build.rs
 @@ -62,12 +62,32 @@
@@ -323,6 +335,15 @@
  };
  
  /// Translate a string literal into the current UI language: `tl!("Image Size…")`.
+@@ -70,6 +72,8 @@
+ pub mod tone;
+ pub(crate) mod tool_memory;
+ pub mod updates_ui;
++#[cfg(windows)]
++mod zeus_update;
+ #[cfg(not(target_arch = "wasm32"))]
+ pub mod warm;
+ 
 --- a/crates/ui-egui/src/os_window.rs
 +++ b/crates/ui-egui/src/os_window.rs
 @@ -4,7 +4,7 @@
@@ -411,12 +432,279 @@
              // Photoshop's medium-light brightness: #B8B8B8 panels, dark text, a mid-grey canvas.
 --- a/crates/ui-egui/src/updates_ui.rs
 +++ b/crates/ui-egui/src/updates_ui.rs
-@@ -41,7 +41,7 @@
+@@ -6,6 +6,8 @@
+ 
+ /// The update checker's state (desktop); the web build has none.
+ pub(crate) struct Runtime {
++    #[cfg(windows)]
++    native: Option<crate::zeus_update::Runtime>,
+     /// The one checker: the startup prompt, the manual check, the installation and the last update's outcome.
+     #[cfg(not(target_arch = "wasm32"))]
+     updater: Option<craft::update::updater::Updater>,
+@@ -24,6 +26,8 @@
+ 
+ impl Default for Runtime {
+     fn default() -> Self {
++        #[cfg(windows)]
++        let native = (crate::os_window::selected_identity().is_some_and(crate::os_window::stable_services_for) && crate::zeus_update::installed()).then(crate::zeus_update::Runtime::default);
+         Self {
+             #[cfg(not(target_arch = "wasm32"))]
+             updater: stable_updater(crate::os_window::selected_identity(), || {
+@@ -31,17 +35,30 @@
+             }),
+             #[cfg(not(target_arch = "wasm32"))]
+             result_dialog: None,
++            #[cfg(windows)]
++            native,
+             #[cfg(not(target_arch = "wasm32"))]
+             outcome_announced: false,
+         }
+     }
+ }
+ 
++#[cfg(windows)]
++pub(crate) fn finish_windows(app: &mut PhotocraftApp) {
++    let clean = !app.has_unsaved_work();
++    if let Some(runtime) = app.updates_rt.native.as_mut() { runtime.finish(clean); }
++}
++
+ /// Help ▸ Check for Updates: starts a check whose outcome the result window shows.
  #[cfg(not(target_arch = "wasm32"))]
  pub(crate) fn check(app: &mut PhotocraftApp, _ctx: &egui::Context, _params: Value) -> Result<Value, String> {
++    #[cfg(windows)]
++    if let Some(runtime) = app.updates_rt.native.as_mut() {
++        runtime.check(_ctx, true);
++        return Ok(serde_json::json!({"status": "checking"}));
++    }
      let updater = app.updates_rt.updater.as_mut().ok_or_else(|| {
 -        if crate::os_window::stable_services_allowed() { "Update checks are not available here" } else { "Nightly updates are managed by ArtCraft Launcher" }
 +        "A verificação de atualizações não está disponível nesta janela"
      })?;
      updater.check_now();
      app.ui.updates_open = true;
+@@ -59,6 +76,8 @@
+ #[cfg(not(target_arch = "wasm32"))]
+ pub(crate) fn tick(app: &mut PhotocraftApp) {
+     use craft::update::updater::Status;
++    #[cfg(windows)]
++    if app.updates_rt.native.is_some() { return; }
+     let Some(updater) = app.updates_rt.updater.as_mut() else { return };
+     if app.session.prefs().general.automatically_check_updates {
+         updater.check_at_start();
+@@ -88,6 +107,12 @@
+ 
+     // An update starts, and a ready one asks the app to close, only while no work is unsaved.
+     let clean = !app.has_unsaved_work();
++    #[cfg(windows)]
++    if let Some(runtime) = app.updates_rt.native.as_mut() {
++        let auto = app.session.prefs().general.automatically_check_updates;
++        runtime.show(ctx, clean, auto);
++        return;
++    }
+     let action = match app.updates_rt.updater.as_mut() {
+         Some(updater) => {
+             updater.tick(ctx);
+--- a/crates/engine-core/src/build_info.rs
++++ b/crates/engine-core/src/build_info.rs
+@@ -21,7 +21,7 @@
+ };
+ 
+ /// The releases page the About and memory-error texts link to.
+-pub const RELEASES: &str = "https://github.com/storytold/photocraft/releases";
++pub const RELEASES: &str = "https://github.com/Adonias864/zeusphoto/releases";
+ 
+ /// The full git commit this build was made from, when the build environment recorded it.
+ pub fn git_sha() -> Option<&'static str> {
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -302,6 +302,8 @@
+         craft::ui::runtime::windows::finish_placement_writes(&self.ctx);
+         #[cfg(not(target_arch = "wasm32"))]
+         self.close_control();
++        #[cfg(windows)]
++        crate::updates_ui::finish_windows(self);
+         if let Some(at_exit) = self.services.at_exit.take() {
+             at_exit();
+         }
+--- a/crates/ui-egui/Cargo.toml
++++ b/crates/ui-egui/Cargo.toml
+@@ -70,6 +70,9 @@
+ # symbol (`i18n::decimal_separator`, a registry read): the safe binding the desktop app already
+ # uses, pinned to the same version.
+ [target.'cfg(target_os = "windows")'.dependencies]
++ring = "=0.17.14"
++semver = "=1.0.28"
++tempfile = "=3.27.0"
+ winsafe = { version = "=0.0.29", default-features = false, features = ["kernel", "dxgi", "advapi", "user"] }
+ # Share window on Windows (`dialogs/export_dialog.rs`, `share`). Pinned like winsafe above.
+ robius-share = "=0.3.0"
+--- /dev/null
++++ b/crates/ui-egui/src/zeus_update.rs
+@@ -0,0 +1,167 @@
++//! Signed, opt-in updates for the per-user Windows installer.
++use craft::update::http::{Http, Stop};
++use ring::{digest, signature};
++use semver::Version;
++use serde::Deserialize;
++use std::{fs::{File, OpenOptions}, io::Read, os::windows::fs::OpenOptionsExt, path::PathBuf,
++    process::Command, sync::mpsc::{self, Receiver, TryRecvError}, time::Duration};
++
++const LATEST: &str = "https://github.com/Adonias864/zeusphoto/releases/latest/download";
++const BASE: &str = "https://github.com/Adonias864/zeusphoto/releases/download";
++const ASSET: &str = "ZeusPhoto-Instalador-Windows-x64.exe";
++const PUBLIC_KEY: [u8; 32] = [227,237,49,104,191,30,159,62,161,141,136,166,234,244,233,228,209,76,89,145,158,21,29,201,127,198,247,251,135,199,163,228];
++const MANIFEST: &str = "zeusphoto-update-v1.json";
++
++#[derive(Deserialize, Debug)]
++#[serde(deny_unknown_fields)]
++struct Manifest { schema: u8, product: String, platform: String, version: String, size: u64, sha256: String }
++
++fn check() -> Result<Option<Manifest>, String> {
++    let http = Http::new("ZeusPhoto/Windows-Update")?;
++    let raw = http.get_bytes(&format!("{LATEST}/{MANIFEST}"), 4096)?.ok_or("O canal ainda não publicou uma atualização verificada.")?;
++    let sig = http.get_bytes(&format!("{LATEST}/{MANIFEST}.sig"), 64)?.ok_or("A atualização não tem assinatura.")?;
++    signature::UnparsedPublicKey::new(&signature::ED25519, PUBLIC_KEY).verify(&raw, &sig)
++        .map_err(|_| "A assinatura da atualização é inválida.")?;
++    let m: Manifest = serde_json::from_slice(&raw).map_err(|_| "Manifesto de atualização inválido.")?;
++    let newer = Version::parse(&m.version).map_err(|_| "Número de versão inválido.")?;
++    let current = Version::parse(photocraft_engine::build_info::VERSION).map_err(|_| "Versão instalada inválida.")?;
++    if m.schema != 1 || m.product != "ZeusPhoto" || m.platform != "windows-x64"
++        || !newer.pre.is_empty() || !newer.build.is_empty() || m.size == 0 || m.size > 512 * 1024 * 1024
++        || m.sha256.len() != 64 || !m.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
++        return Err("Pacote incompatível com esta edição do ZeusPhoto.".into());
++    }
++    Ok((newer > current).then_some(m))
++}
++
++fn install_root() -> Option<PathBuf> {
++    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join("ZeusPhoto");
++    let expected = dir.join("ZeusPhoto.exe").canonicalize().ok()?;
++    let running = std::env::current_exe().ok()?.canonicalize().ok()?;
++    (expected == running && dir.join("Desinstalar.exe").is_file()).then_some(dir)
++}
++pub(crate) fn installed() -> bool { install_root().is_some() }
++
++struct Verified { folder: tempfile::TempDir, path: PathBuf, locked: File }
++
++fn download(m: Manifest) -> Result<Verified, String> {
++    let root = install_root().ok_or("Atualização disponível só no ZeusPhoto instalado.")?;
++    let folder = tempfile::Builder::new().prefix("Atualizacao-").tempdir_in(root).map_err(|e| e.to_string())?;
++    let path = folder.path().join(ASSET);
++    let source = format!("{BASE}/v{}/{ASSET}", m.version);
++    Http::new("ZeusPhoto/Windows-Update")?.download(&source, &path, m.size, &m.sha256, &Stop::default(), &mut |_| {})?;
++    // Deny writes/deletion between verification and CreateProcess.
++    let mut f = OpenOptions::new().read(true).share_mode(1).open(&path).map_err(|e| e.to_string())?;
++    if f.metadata().map_err(|e| e.to_string())?.len() != m.size { return Err("O tamanho do instalador não confere.".into()); }
++    let mut hash = digest::Context::new(&digest::SHA256);
++    let mut buf = vec![0; 128 * 1024];
++    loop {
++        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
++        if n == 0 { break; }
++        hash.update(&buf[..n]);
++    }
++    if craft::update::http::hex(hash.finish().as_ref()) != m.sha256 { return Err("A integridade do instalador não confere.".into()); }
++    Ok(Verified { folder, path, locked: f })
++}
++
++fn background<T: Send + 'static>(ctx: &egui::Context, job: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
++    let (tx, rx) = mpsc::channel();
++    let ctx = ctx.clone();
++    std::thread::spawn(move || { let _ = tx.send(job()); ctx.request_repaint(); });
++    rx
++}
++
++enum State {
++    Idle, Checking(Receiver<Result<Option<Manifest>, String>>, bool), Available(Manifest),
++    Downloading(Receiver<Result<Verified, String>>), Ready(Verified), Current, Error(String),
++}
++pub(crate) struct Runtime { state: State, checked: bool, open: bool, armed: bool }
++impl Default for Runtime {
++    fn default() -> Self { Self { state: State::Idle, checked: false, open: false, armed: false } }
++}
++impl Runtime {
++    pub(crate) fn check(&mut self, ctx: &egui::Context, manual: bool) {
++        self.open |= manual;
++        self.checked = true;
++        match &mut self.state {
++            State::Checking(_, show) => *show |= manual,
++            State::Downloading(_) | State::Ready(_) => {}
++            _ => self.state = State::Checking(background(ctx, check), manual),
++        }
++    }
++    pub(crate) fn show(&mut self, ctx: &egui::Context, clean: bool, auto: bool) {
++        if !self.checked && auto { self.check(ctx, false); }
++        match &self.state {
++            State::Checking(rx, manual) => {
++                let show = *manual;
++                match rx.try_recv() {
++                    Ok(Ok(Some(m))) => { self.state = State::Available(m); self.open = true; }
++                    Ok(Ok(None)) => self.state = State::Current,
++                    Ok(Err(e)) => { self.state = State::Error(e); self.open |= show; }
++                    Err(TryRecvError::Disconnected) => self.state = State::Error("A verificação foi interrompida.".into()),
++                    Err(TryRecvError::Empty) => {}
++                }
++            }
++            State::Downloading(rx) => match rx.try_recv() {
++                Ok(Ok(update)) => self.state = State::Ready(update),
++                Ok(Err(e)) => { self.state = State::Error(e); self.open = true; }
++                Err(TryRecvError::Disconnected) => { self.state = State::Error("O download foi interrompido.".into()); self.open = true; }
++                Err(TryRecvError::Empty) => {}
++            },
++            _ => {}
++        }
++        if !self.open { return; }
++        let mut open = true;
++        let mut accept = false;
++        let mut retry = false;
++        egui::Window::new("Atualizações do ZeusPhoto").collapsible(false).resizable(false)
++            .open(&mut open).show(ctx, |ui| match &self.state {
++                State::Available(m) => {
++                    ui.heading(format!("ZeusPhoto {}", m.version));
++                    ui.label(format!("Atualização verificada · {:.0} MB", m.size as f64 / 1_048_576.0));
++                    ui.hyperlink_to("Ver novidades", format!("https://github.com/Adonias864/zeusphoto/releases/tag/v{}", m.version));
++                    if !clean { ui.label("Salve os projetos abertos antes de atualizar."); }
++                    accept = ui.add_enabled(clean, egui::Button::new("Atualizar agora")).clicked();
++                    ui.label("Feche esta janela para deixar para depois.");
++                }
++                State::Checking(..) => { ui.spinner(); ui.label("Verificando novas versões…"); }
++                State::Downloading(_) => { ui.spinner(); ui.label("Baixando e verificando o instalador…"); }
++                State::Ready(_) => { ui.label("Atualização baixada. Salve os projetos para reiniciar."); }
++                State::Current => { ui.label("Você já tem a versão mais recente."); }
++                State::Error(e) => { ui.label(e); retry = ui.button("Verificar novamente").clicked(); }
++                State::Idle => { retry = ui.button("Verificar atualizações").clicked(); }
++            });
++        if !open && !self.armed {
++            self.state = State::Idle;
++            self.open = false;
++        } else if accept {
++            if let State::Available(m) = std::mem::replace(&mut self.state, State::Idle) {
++                self.state = State::Downloading(background(ctx, move || download(m)));
++            }
++        } else if retry { self.check(ctx, true); }
++        if matches!(self.state, State::Ready(_)) && clean && self.open && !self.armed {
++            self.armed = true;
++            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
++        }
++        if matches!(self.state, State::Checking(..) | State::Downloading(_)) {
++            ctx.request_repaint_after(Duration::from_millis(200));
++        }
++    }
++    pub(crate) fn finish(&mut self, clean: bool) {
++        if !(self.armed && clean) { return; }
++        let State::Ready(v) = std::mem::replace(&mut self.state, State::Idle) else { return };
++        let mut cmd = Command::new(&v.path);
++        cmd.args(["/S", "/ZeusUpdate", &format!("/OldPid={}", std::process::id())]);
++        if std::env::args_os().any(|x| x == "--safe-gpu") { cmd.arg("/SafeGpu"); }
++        let started = cmd.spawn();
++        drop(v.locked);
++        match started {
++            Ok(_) => { let _ = v.folder.keep(); }
++            Err(e) => {
++                log::error!("A instalação atual não mudou: {e}");
++                if let Some(root) = install_root() {
++                    let _ = std::fs::write(root.join("Falha-na-atualizacao.txt"), format!("A atualização não iniciou. Abra o ZeusPhoto e tente novamente.\n{e}"));
++                }
++            }
++        }
++    }
++}

@@ -1,10 +1,12 @@
 # ZeusPhoto
 
-Editor de imagens para Windows 64 bits. Esta página reúne as versões do ZeusPhoto e as notas de cada lançamento.
+Editor de imagens para Windows 64 bits.
 
-## Downloads e atualizações
+[Baixar a versão mais recente e ver as novidades](https://github.com/Adonias864/zeusphoto/releases/latest)
 
-- [Ver versões publicadas](https://github.com/Adonias864/zeusphoto/releases)
-- O editor pode consultar este repositório na abertura, quando houver internet, ou pelo menu **Ajuda → Verificar atualizações**. Sem internet, a edição continua funcionando.
-- As atualizações deste canal mantêm a identidade ZeusPhoto. Nenhuma atualização é instalada em silêncio. Nesta edição sem assinatura digital, o aviso abre a página da versão se você aceitar. Para atualizar, salve os trabalhos, feche o editor e execute o instalador da versão escolhida.
-- Editar o texto desta página não atualiza o programa. Para distribuir uma melhoria, publique uma Release com número de versão maior, notas e o novo instalador.
+## Atualizações
+
+- Para sair da versão 0.24.6 ou anterior, instale a versão 0.24.7 ou superior uma vez.
+- Nas versões com atualizador integrado, o ZeusPhoto verifica novas versões na abertura quando a preferência está ligada. Para verificar manualmente, use **Ajuda → Verificar atualizações**.
+- Só baixa o instalador depois de você clicar em **Atualizar agora**. Ele verifica a assinatura, espera seus trabalhos estarem salvos e reabre depois da instalação. Sem conexão, o editor continua funcionando.
+- Projetos, preferências e a identidade do ZeusPhoto não são substituídos pela atualização. As instruções de compilação e publicação estão em [COMPILAR.md](COMPILAR.md).

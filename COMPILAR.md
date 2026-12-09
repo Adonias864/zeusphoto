@@ -10,3 +10,11 @@ Este repositório guarda as alterações do ZeusPhoto sobre uma revisão fixa do
 Para cada mudança: alterar a fonte versionada, testar, aumentar a versão, compilar e publicar uma Release estável com o instalador e notas. Preserve o ícone, a pasta de preferências e o identificador do ZeusPhoto. Não inclua fotos, credenciais ou arquivos pessoais.
 
 A versão 0.24.6 inclui o manifesto Win32 no recurso RT_MANIFEST nº 1. Mantenha a dependência de Microsoft.Windows.Common-Controls 6.0.0.0: ela permite que o Windows resolva TaskDialog e TaskDialogIndirect na abertura.
+
+## Canal de atualizações do ZeusPhoto para Windows (0.24.7+)
+
+Para compilar o instalador deste canal, defina `PHOTOCRAFT_OVERRIDE_VERSION` com a mesma versão estável N.N.N declarada no pacote do app e no instalador. O nome, o ícone e a pasta de preferências são estáveis. O manifesto Win32 deve continuar embutido no executável.
+
+Após conferir o instalador, execute `python assinar-atualizacao.py N.N.N ZeusPhoto-Instalador-Windows-x64.exe CAMINHO_DA_CHAVE_ED25519_PRIVADA` com a chave privada correspondente à chave pública embutida no programa. A chave privada nunca vai ao repositório nem aos arquivos de instalação. Publique, na mesma Release estável `vN.N.N`, o instalador, o pacote de marca, `zeusphoto-update-v1.json` e `zeusphoto-update-v1.json.sig`. Publique todos juntos; não substitua os arquivos de uma versão já anunciada. A assinatura deste canal protege a atualização dentro do app; não é assinatura Authenticode do Windows.
+
+O programa consulta o canal, mas só baixa o instalador ao clicar em **Atualizar agora**. A instalação exige dados autenticados, versão mais recente, tamanho e SHA-256 iguais ao manifesto e encerramento normal sem trabalho não salvo. A instalação por cima preserva projetos, preferências e atalhos. O instalador só substitui o executável depois da saída do processo antigo e tenta recuperar o executável anterior se não conseguir relançar.
