@@ -8,3 +8,5 @@ Este repositório guarda as alterações do ZeusPhoto sobre uma revisão fixa do
 4. O modelo `ZeusPhoto.nsi` compila com NSIS 3.11 x64. Junte os arquivos de licença em `payload/Licencas-e-creditos.zip`. Extraia `header.bmp` e `welcome.bmp` do pacote de marca. Os caminhos do modelo são relativos à pasta de instalação do script; mantenha o ícone no caminho declarado ou ajuste só o caminho.
 
 Para cada mudança: alterar a fonte versionada, testar, aumentar a versão, compilar e publicar uma Release estável com o instalador e notas. Preserve o ícone, a pasta de preferências e o identificador do ZeusPhoto. Não inclua fotos, credenciais ou arquivos pessoais.
+
+A versão 0.24.6 inclui o manifesto Win32 no recurso RT_MANIFEST nº 1. Mantenha a dependência de Microsoft.Windows.Common-Controls 6.0.0.0: ela permite que o Windows resolva TaskDialog e TaskDialogIndirect na abertura.

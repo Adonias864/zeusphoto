@@ -8,12 +8,12 @@ RequestExecutionLevel user
 SetCompressor zlib
 CRCCheck force
 BrandingText "ZeusPhoto | Editor de imagens"
-VIProductVersion "0.24.5.0"
+VIProductVersion "0.24.6.0"
 VIAddVersionKey "ProductName" "ZeusPhoto"
-VIAddVersionKey "ProductVersion" "0.24.5.0"
+VIAddVersionKey "ProductVersion" "0.24.6.0"
 VIAddVersionKey "LegalCopyright" "Licenças e créditos acompanham a instalação."
 VIAddVersionKey "FileDescription" "Instalador do ZeusPhoto"
-VIAddVersionKey "FileVersion" "0.24.5.0"
+VIAddVersionKey "FileVersion" "0.24.6.0"
 !define MUI_ICON "upstream/assets/app-icon/photocraft.ico"
 !define MUI_UNICON "upstream/assets/app-icon/photocraft.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
@@ -53,7 +53,7 @@ Section
  CreateShortCut "$SMPROGRAMS\ZeusPhoto\ZeusPhoto (compatibilidade).lnk" "$INSTDIR\ZeusPhoto.exe" "--safe-gpu"
  IfErrors failure
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZeusPhoto" "DisplayName" "ZeusPhoto"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZeusPhoto" "DisplayVersion" "0.24.5"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZeusPhoto" "DisplayVersion" "0.24.6"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZeusPhoto" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZeusPhoto" "DisplayIcon" "$INSTDIR\ZeusPhoto.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZeusPhoto" "UninstallString" '"$INSTDIR\Desinstalar.exe"'

@@ -1,3 +1,13 @@
+--- a/apps/photocraft/Cargo.toml
++++ b/apps/photocraft/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "photocraft"
+-version.workspace = true
++version = "0.24.6"
+ edition.workspace = true
+ license.workspace = true
+ default-run = "photocraft"
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -1431,6 +1431,18 @@
@@ -77,6 +87,15 @@
   "egui",
   "muda",
   "objc2 0.6.5",
+@@ -6626,7 +6647,7 @@
+ 
+ [[package]]
+ name = "photocraft"
+-version = "0.24.5"
++version = "0.24.6"
+ dependencies = [
+  "arboard",
+  "async-io",
 @@ -6643,7 +6664,7 @@
   "craft-svg",
   "craft-tablet",
@@ -88,8 +107,33 @@
   "egui",
 --- a/apps/photocraft/build.rs
 +++ b/apps/photocraft/build.rs
-@@ -65,9 +65,9 @@
-     res.set_icon(build_channel::windows_icon_path(nightly))
+@@ -62,12 +62,33 @@
+         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+     }
+     let mut res = winresource::WindowsResource::new();
+-    res.set_icon(build_channel::windows_icon_path(nightly))
++    // TaskDialog and TaskDialogIndirect are only exported by Common Controls v6.
++    // Activate v6 at process startup, before the Windows loader resolves imports.
++    res.set_manifest(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
++  <assemblyIdentity type="win32" name="ZeusPhoto.Editor" version="1.0.0.0" processorArchitecture="*"/>
++  <dependency>
++    <dependentAssembly>
++      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
++                        version="6.0.0.0" processorArchitecture="*"
++                        publicKeyToken="6595b64144ccf1df" language="*"/>
++    </dependentAssembly>
++  </dependency>
++  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
++    <security><requestedPrivileges>
++      <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
++    </requestedPrivileges></security>
++  </trustInfo>
++  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
++    <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
++  </compatibility>
++</assembly>"#)
++        .set_icon(build_channel::windows_icon_path(nightly))
          .set("ProductName", if nightly { "ZeusPhoto Nightly" } else { "ZeusPhoto" })
          .set("FileDescription", if nightly { "ZeusPhoto Nightly image editor" } else { "ZeusPhoto image editor" })
 -        .set("CompanyName", "Learning Machines LLC")
