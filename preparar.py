@@ -23,3 +23,6 @@ with zipfile.ZipFile(art) as assets:
         'hicolor/256x256/apps/ai.storyteller.photocraft.png',
     ):
         (source/'assets/app-icon'/name).write_bytes(assets.read(name))
+    splash = source / 'assets/brand/zeusphoto-splash.bmp'
+    splash.parent.mkdir(parents=True, exist_ok=True)
+    splash.write_bytes(assets.read('brand/zeusphoto-splash.bmp'))

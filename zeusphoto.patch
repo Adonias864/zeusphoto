@@ -4,10 +4,18 @@
  [package]
  name = "photocraft"
 -version.workspace = true
-+version = "0.24.7"
++version = "0.24.8"
  edition.workspace = true
  license.workspace = true
  default-run = "photocraft"
+@@ -124,6 +124,7 @@
+ # GetCursorPos), the custom title bar (`window_frame.rs`, window styles), and the GPU vendor
+ # preflight (`gpu_startup.rs`, DXGI). No dependencies of its own; review the diff before bumping.
+ [target.'cfg(target_os = "windows")'.dependencies]
++zeus-splash-win = { path = "../../crates/zeus-splash-win" }
+ # Safe Windows screen-capture bindings; Linux uses the pure-Rust X11 client/portal.
+ xcap = "=0.9.8"
+ winsafe = { version = "=0.0.29", default-features = false, features = ["user", "shell", "dxgi"] }
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -1431,6 +1431,18 @@
@@ -92,7 +100,7 @@
  [[package]]
  name = "photocraft"
 -version = "0.24.5"
-+version = "0.24.7"
++version = "0.24.8"
  dependencies = [
   "arboard",
   "async-io",
@@ -105,7 +113,15 @@
   "craft-xml",
   "eframe",
   "egui",
-@@ -7194,9 +7215,11 @@
+@@ -6682,6 +6703,7 @@
+  "x11rb",
+  "xcap",
+  "zbus",
++ "zeus-splash-win",
+ ]
+ 
+ [[package]]
+@@ -7194,9 +7216,11 @@
   "photocraft-text",
   "photocraft-vector",
   "rayon",
@@ -117,13 +133,30 @@
   "serde",
   "serde_json",
   "sys-locale",
+@@ -11144,6 +11168,13 @@
+ ]
+ 
+ [[package]]
++name = "zeus-splash-win"
++version = "0.1.0"
++dependencies = [
++ "windows-sys 0.61.2",
++]
++
++[[package]]
+ name = "zip"
+ version = "9.5.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
 --- a/apps/photocraft/build.rs
 +++ b/apps/photocraft/build.rs
-@@ -62,12 +62,32 @@
+@@ -62,12 +62,35 @@
          println!("cargo:rustc-link-arg-bins=delayimp.lib");
      }
      let mut res = winresource::WindowsResource::new();
 -    res.set_icon(build_channel::windows_icon_path(nightly))
++    const SPLASH: &str = "../../assets/brand/zeusphoto-splash.bmp";
++    println!("cargo:rerun-if-changed={SPLASH}");
++    res.append_rc_content(&format!("771 BITMAP \"{SPLASH}\""));
 +    // TaskDialog and TaskDialogIndirect are only exported by Common Controls v6.
 +    // Activate v6 at process startup, before the Windows loader resolves imports.
 +    res.set_manifest(r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
@@ -224,6 +257,26 @@
  
      // The system font scan can take seconds (minutes on some Macs): run it off the UI thread.
      photocraft_ui_egui::type_tool::warm_fonts();
+@@ -570,6 +561,10 @@
+     let single_instance = &single_instance;
+     #[cfg(target_os = "macos")]
+     let _ = (new_instance, &launch_options);
++
++    #[cfg(windows)]
++    let startup_splash = (control_port.is_none() && !launch_profile::current().is_nightly())
++        .then(zeus_splash_win::Splash::start);
+ 
+     // The primary's one-time work that doesn't need the window runs while the window and the
+     // graphics device are created (#20818): opening the settings store (a second read of the
+@@ -817,6 +812,8 @@
+             // recovery-dialog choice may persist it (#3483).
+             let remember = gpu_startup::backend_to_remember(&plan);
+             app.on_started(move |app| {
++                #[cfg(windows)]
++                drop(startup_splash);
+                 if let Some(s) = started_sentinel.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+                     s.finish();
+                 }
 --- a/crates/automation/src/app_dirs.rs
 +++ b/crates/automation/src/app_dirs.rs
 @@ -2,13 +2,13 @@
@@ -706,5 +759,191 @@
 +                }
 +            }
 +        }
++    }
++}
+--- /dev/null
++++ b/crates/zeus-splash-win/Cargo.toml
+@@ -0,0 +1,9 @@
++[package]
++name = "zeus-splash-win"
++version = "0.1.0"
++edition.workspace = true
++license.workspace = true
++publish = false
++
++[target.'cfg(windows)'.dependencies]
++windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+--- /dev/null
++++ b/crates/zeus-splash-win/src/lib.rs
+@@ -0,0 +1,171 @@
++//! Non-activating startup window. The native message pump and bitmap are isolated on one thread.
++#![cfg(windows)]
++#![deny(unsafe_op_in_unsafe_fn)]
++
++use std::{
++    ptr::{null, null_mut},
++    sync::{Arc, atomic::{AtomicBool, Ordering}},
++    time::{Duration, Instant},
++};
++use windows_sys::Win32::{
++    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
++    Graphics::Gdi::*,
++    System::LibraryLoader::GetModuleHandleW,
++    UI::WindowsAndMessaging::*,
++};
++
++pub struct Splash(Arc<AtomicBool>);
++impl Splash {
++    #[must_use]
++    pub fn start() -> Self {
++        let done = Arc::new(AtomicBool::new(false));
++        let worker = done.clone();
++        let _ = std::thread::Builder::new().name("zeusphoto-splash".into()).spawn(move || {
++            // A quick launch doesn't need to flash a separate window.
++            std::thread::sleep(Duration::from_millis(130));
++            if !worker.load(Ordering::Acquire) { show(worker); }
++        });
++        Self(done)
++    }
++}
++impl Drop for Splash {
++    fn drop(&mut self) { self.0.store(true, Ordering::Release); }
++}
++
++const BMP_ID: u16 = 771;
++const TIMER: usize = 771;
++const SOURCE_WIDTH: i32 = 1024;
++const SOURCE_HEIGHT: i32 = 576;
++
++struct Window {
++    done: Arc<AtomicBool>,
++    started: Instant,
++    artwork: HBITMAP,
++}
++
++fn show(done: Arc<AtomicBool>) {
++    let class: Vec<u16> = "ZeusPhoto.Startup.Splash\0".encode_utf16().collect();
++    let title: Vec<u16> = "Abrindo o ZeusPhoto\0".encode_utf16().collect();
++    // All Win32 handles and the CREATESTRUCT pointer belong to this thread. The boxed
++    // Window outlives CreateWindowEx and the complete message loop; it isn't shared.
++    unsafe {
++        let module = GetModuleHandleW(null());
++        if module.is_null() { return; }
++        let artwork = LoadImageW(module, BMP_ID as usize as *const u16, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
++        if artwork.is_null() { return; }
++        let mut window = Box::new(Window { done, started: Instant::now(), artwork });
++        let wc = WNDCLASSW {
++            lpfnWndProc: Some(window_proc), hInstance: module, lpszClassName: class.as_ptr(),
++            ..Default::default()
++        };
++        let _ = RegisterClassW(&wc);
++        let mut point = POINT::default();
++        let _ = GetCursorPos(&mut point);
++        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTOPRIMARY);
++        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
++        let area = if GetMonitorInfoW(monitor, &mut info) != 0 {
++            info.rcWork
++        } else {
++            RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }
++        };
++        let aw = area.right - area.left;
++        let ah = area.bottom - area.top;
++        let width = 800.min(aw * 3 / 4).min(ah * 4 / 3);
++        if width >= 160 && !window.done.load(Ordering::Acquire) {
++            let height = width * SOURCE_HEIGHT / SOURCE_WIDTH;
++            let hwnd = CreateWindowExW(
++                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP,
++                area.left + (aw - width) / 2, area.top + (ah - height) / 2, width, height,
++                null_mut(), null_mut(), module, (&mut *window as *mut Window).cast(),
++            );
++            if !hwnd.is_null() {
++                if SetTimer(hwnd, TIMER, 32, None) != 0 {
++                    if !window.done.load(Ordering::Acquire) {
++                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
++                        UpdateWindow(hwnd);
++                        let mut msg = MSG::default();
++                        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
++                            TranslateMessage(&msg);
++                            DispatchMessageW(&msg);
++                        }
++                    }
++                }
++                if IsWindow(hwnd) != 0 { DestroyWindow(hwnd); }
++            }
++        }
++        DeleteObject(artwork);
++        UnregisterClassW(class.as_ptr(), module);
++    }
++}
++
++unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
++    // Win32 provides CREATESTRUCTW for WM_NCCREATE. User data is exactly the live box
++    // passed by show(); no pointer is followed when registration or creation fails.
++    unsafe {
++        if message == WM_NCCREATE {
++            let args = &*(l as *const CREATESTRUCTW);
++            SetWindowLongPtrW(hwnd, GWLP_USERDATA, args.lpCreateParams as isize);
++            return 1;
++        }
++        let data = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Window;
++        match message {
++            WM_ERASEBKGND => 1,
++            WM_PAINT if !data.is_null() => { paint(hwnd, &*data); 0 }
++            WM_TIMER if w == TIMER && !data.is_null() => {
++                let state = &*data;
++                if state.done.load(Ordering::Acquire) || state.started.elapsed() >= Duration::from_secs(14) {
++                    DestroyWindow(hwnd);
++                } else {
++                    let mut r = RECT::default();
++                    if GetClientRect(hwnd, &mut r) != 0 {
++                        r.top = (r.bottom - 40).max(0);
++                        InvalidateRect(hwnd, &r, 0);
++                    }
++                }
++                0
++            }
++            WM_LBUTTONUP | WM_CLOSE => { DestroyWindow(hwnd); 0 }
++            WM_DESTROY => { KillTimer(hwnd, TIMER); PostQuitMessage(0); 0 }
++            WM_NCDESTROY => {
++                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
++                DefWindowProcW(hwnd, message, w, l)
++            }
++            _ => DefWindowProcW(hwnd, message, w, l),
++        }
++    }
++}
++
++unsafe fn paint(hwnd: HWND, window: &Window) {
++    // Begin/EndPaint pair and all GDI objects are scoped to the paint call. Select the
++    // original bitmap before destroying the memory DC; the real bitmap is owned by show().
++    unsafe {
++        let mut ps = PAINTSTRUCT::default();
++        let dc = BeginPaint(hwnd, &mut ps);
++        if dc.is_null() { return; }
++        let mut r = RECT::default();
++        if GetClientRect(hwnd, &mut r) != 0 {
++            let source = CreateCompatibleDC(dc);
++            if !source.is_null() {
++                let previous = SelectObject(source, window.artwork);
++                if !previous.is_null() {
++                    SetStretchBltMode(dc, HALFTONE as i32);
++                    StretchBlt(dc, 0, 0, r.right, r.bottom, source, 0, 0, SOURCE_WIDTH, SOURCE_HEIGHT, SRCCOPY);
++                    SelectObject(source, previous);
++                }
++                DeleteDC(source);
++            }
++            // An indeterminate bar, not a fabricated loading percentage.
++            let pad = (r.right / 16).max(12);
++            let bar = RECT { left: pad, top: r.bottom - 26, right: r.right - pad, bottom: r.bottom - 23 };
++            let track = CreateSolidBrush(0x006b4429);
++            if !track.is_null() { FillRect(dc, &bar, track); DeleteObject(track); }
++            let span = bar.right - bar.left;
++            let length = (span / 6).max(1);
++            let phase = ((window.started.elapsed().as_millis() / 8) % (span + length) as u128) as i32;
++            let active = RECT { left: (bar.left + phase - length).max(bar.left), right: (bar.left + phase).min(bar.right), ..bar };
++            let gold = CreateSolidBrush(0x0051c8f3);
++            if !gold.is_null() { FillRect(dc, &active, gold); DeleteObject(gold); }
++        }
++        EndPaint(hwnd, &ps);
 +    }
 +}
